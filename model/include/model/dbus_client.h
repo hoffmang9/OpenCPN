@@ -45,6 +45,7 @@ public:
   LocalApiResult SendQuit();
 
   LocalApiResult GetRestEndpoint();
+  LocalApiResult SendUpdateCharts();
 };
 
 #endif  // DBUS_LOCAL_API_H__

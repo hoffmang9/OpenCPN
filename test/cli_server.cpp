@@ -55,6 +55,10 @@ public:
       buffer = words[1];
       if (size) *size = buffer.size();
       return static_cast<const void*>(buffer.c_str());
+    } else if (item == "update_charts") {
+      buffer = "ok";
+      if (size) *size = buffer.size();
+      return static_cast<const void*>(buffer.c_str());
     } else {
       return nullptr;
     }
