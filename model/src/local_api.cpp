@@ -50,6 +50,8 @@ CmdlineAction LocalClientApi::ParseArgs(const wxCmdLineParser& parser,
       result = CmdlineAction::Quit;
     } else if (parser.GetParam(0) == "get_rest_endpoint") {
       result = CmdlineAction::GetRestEndpoint;
+    } else if (parser.GetParam(0) == "update_charts") {
+      result = CmdlineAction::UpdateCharts;
     } else if (ocpn::exists(parser.GetParam(0).ToStdString().c_str())) {
       result = CmdlineAction::Open;
       arg = parser.GetParam(0).ToStdString();
@@ -105,6 +107,15 @@ LocalApiResult LocalClientApi::HandleCmdline(CmdlineAction action,
       else
         std::cout << "Error getting remote endpoint: " << result.second << "\n"
                   << std::flush;
+      return result;
+    }
+    case CmdlineAction::UpdateCharts: {
+      // Report on stderr, not the log: this is typically run unattended
+      // (cron, launchd) and callers need to tell "busy" from other errors.
+      auto result = SendUpdateCharts();
+      if (!result.first) {
+        std::cerr << "update_charts: " << result.second << "\n" << std::flush;
+      }
       return result;
     }
     case CmdlineAction::Skip:

@@ -4474,15 +4474,55 @@ void MyFrame::InvalidateAllQuilts() {
   }
 }
 
+bool MyFrame::UpdateChartDirsInplace(const wxArrayString &dirs, bool b_force,
+                                     bool b_prog) {
+  ArrayOfCDI dir_array;
+  for (const auto &dir : dirs) {
+    ChartDirInfo cdi;
+    cdi.fullpath = dir;
+    cdi.magic_number = "";
+    dir_array.Add(cdi);
+  }
+  bool b_ret =
+      UpdateChartDatabaseInplace(dir_array, b_force, b_prog, ChartListFileName);
+  RefreshGroupIndices();
+  ChartsRefresh();
+  return b_ret;
+}
+
+bool MyFrame::StartRemoteChartUpdate() {
+  if (!g_bDeferredInitDone || !ChartData || ChartData->IsBusy() ||
+      m_remote_chart_update_pending) {
+    wxLogMessage(
+        "Local API: update_charts refused, chart database busy or startup "
+        "not finished");
+    return false;
+  }
+  if (g_options && g_options->IsShown()) {
+    wxLogMessage("Local API: update_charts refused, settings dialog is open");
+    return false;
+  }
+  wxArrayString dirs = ChartData->GetChartDirArrayString();
+  if (dirs.IsEmpty()) {
+    wxLogMessage("Local API: update_charts refused, no chart directories");
+    return false;
+  }
+  // Run from the event loop, not inside the IPC/DBus request handler.
+  m_remote_chart_update_pending = true;
+  CallAfter([this, dirs] {
+    m_remote_chart_update_pending = false;
+    wxLogMessage("Local API: updating chart database in place");
+    UpdateChartDirsInplace(dirs, false, false);
+  });
+  return true;
+}
+
 bool MyFrame::UpdateChartDatabaseInplace(ArrayOfCDI &DirArray, bool b_force,
                                          bool b_prog,
                                          const wxString &ChartListFileName) {
-  bool b_run = FrameTimer1.IsRunning();
-  FrameTimer1.Stop();  // stop other asynchronous activity
-  FrameTenHzTimer.Stop();
-
-  bool b_runCOGTimer = FrameCOGTimer.IsRunning();
-  FrameCOGTimer.Stop();
+  // The update runs asynchronously and FinalizeChartDBUpdate() does not
+  // restart the frame timers, so they are left running here, as for an
+  // update started from the Options dialog.
 
   // ..For each canvas...
   for (unsigned int i = 0; i < g_canvasArray.GetCount(); i++) {
@@ -4952,9 +4992,14 @@ void MyFrame::InitApiListeners() {
   server.open_file_cb = [&](const std::string &path) {
     return m_open_gpx_file(path);
   };
+  server.update_charts_cb = [&] { return StartRemoteChartUpdate(); };
 }
 
-void MyFrame::ReleaseApiListeners() { LocalServerApi::ReleaseInstance(); }
+void MyFrame::ReleaseApiListeners() {
+  // The server may outlive the frame (Linux), drop the reference to it.
+  LocalServerApi::GetInstance().update_charts_cb = [] { return false; };
+  LocalServerApi::ReleaseInstance();
+}
 #endif
 
 void MyFrame::HandleGPSWatchdogMsg(std::shared_ptr<const GPSWatchdogMsg> msg) {

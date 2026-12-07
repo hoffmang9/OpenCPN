@@ -260,6 +260,43 @@ TEST(DbusServer, Open) {
   DbusServer::Disconnect();
 }
 
+TEST(DbusServer, UpdateCharts) {
+  bool_result0 = false;
+  auto main_loop = g_main_loop_new(0, false);
+  std::thread t(g_main_loop_run, main_loop);
+
+  DbusServer& dbus_server = DbusServer::GetInstance();
+  dbus_server.update_charts_cb = []() {
+    bool_result0 = true;
+    return true;
+  };
+
+  constexpr const char* const kDbusSendCmd =
+      "dbus-send --type=method_call --print-reply --dest=org.opencpn.OpenCPN"
+      " /org/opencpn/OpenCPN opencpn.desktop.UpdateCharts";
+  FILE* f = popen(kDbusSendCmd, "r");
+  std::this_thread::sleep_for(100ms);
+  char buff[1024];
+  char* line = fgets(buff, sizeof(buff), f);  // initial line, throw.
+  EXPECT_TRUE(line);
+
+  line = fgets(buff, sizeof(buff), f);  //  "   boolean true"
+  EXPECT_TRUE(line);
+  auto s = ocpn::trim(std::string(line ? line : ""));
+  auto words = ocpn::split(s.c_str(), " ");
+  EXPECT_EQ(words.size(), 2);
+  if (words.size() == 2) EXPECT_EQ(words[1], "true");
+
+  int r = pclose(f);
+  EXPECT_EQ(r, 0);
+  EXPECT_TRUE(bool_result0);
+
+  g_main_loop_unref(main_loop);
+  g_main_loop_quit(main_loop);
+  t.join();
+  DbusServer::Disconnect();
+}
+
 TEST(DbusServer, GetRestEndpoint) {
   s_result = "";
   bool_result0 = false;
@@ -364,6 +401,18 @@ TEST(DbusClient, GetEndpoint) {
   EXPECT_EQ(pclose(p), 0);
   EXPECT_TRUE(result.first);
   EXPECT_EQ(std::string("0.0.0.0/1025"), result.second);
+}
+
+TEST(DbusClient, UpdateCharts) {
+  DbusServer::Disconnect();
+  std::string server_cmd(TEST_ROOT);
+  server_cmd += "/test_server.py 1";
+  FILE* p = popen(server_cmd.c_str(), "r");
+  std::this_thread::sleep_for(100ms);  // Need some time to start server
+  DbusLocalClient dbus_local_client;
+  auto result = dbus_local_client.SendUpdateCharts();
+  EXPECT_EQ(pclose(p), 0);
+  EXPECT_TRUE(result.first) << result.second;
 }
 
 #endif  // 0
