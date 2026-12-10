@@ -1,0 +1,30 @@
+# Build-only branches (boat/*): the macOS universal app as OpenCPN's release
+# build makes it (CircleCI build-macos-universal, ci/universal-build-macos.sh),
+# from a release tag plus fixes, uploaded as an artifact. Signed ad hoc.
+name: Boat macOS universal app
+
+on:
+  push:
+    branches: ["boat/**"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    env:
+      OCPN_TARGET: macos
+      pkg_mod: 11
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: ci/universal-build-macos.sh
+      - name: Zip the app
+        run: |
+          ditto -c -k --keepParent /tmp/opencpn/bin/OpenCPN.app \
+            "OpenCPN-$(git rev-parse --short HEAD)-macos-universal.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenCPN-macos-universal
+          path: OpenCPN-*-macos-universal.zip
