@@ -219,7 +219,7 @@ const char *const kUsage =
     R"(Usage:
   opencpn -h | --help
   opencpn [-p] [-f] [-G] [-g] [-P] [-l <str>] [-u <num>] [-U] [-s] [GPX file ...]
-  opencpn --remote [-R] | -q] | -e] |-o <str>]
+  opencpn --remote [-R] | -q] | -e] |-o <str>] | --update_charts]
 
 Options for starting opencpn
 
@@ -244,6 +244,8 @@ Options manipulating already started opencpn
   -q, --quit                   	Terminate already running opencpn
   -e, --get_rest_endpoint      	Print rest server endpoint and exit.
   -o, --open=<GPX file>         Open file in running opencpn
+      --update_charts           Rescan chart directories and update the chart
+                                database of running opencpn in place.
 
 Arguments:
   GPX  file                     GPX-formatted file with waypoints or routes.
@@ -618,6 +620,7 @@ void MyApp::OnInitCmdLine(wxCmdLineParser &parser) {
   parser.AddSwitch("R", "raise");
   parser.AddSwitch("q", "quit");
   parser.AddSwitch("e", "get_rest_endpoint");
+  parser.AddSwitch("", "update_charts");
   parser.AddOption("o", "open", "", wxCMD_LINE_VAL_STRING,
                    wxCMD_LINE_PARAM_OPTIONAL | wxCMD_LINE_PARAM_MULTIPLE);
 }
@@ -682,7 +685,7 @@ bool MyApp::OnCmdLineParsed(wxCmdLineParser &parser) {
 
   bool has_remote_options = false;
   static const std::vector<std::string> kRemoteOptions = {
-      "raise", "quit", "open", "get_rest_endpoint"};
+      "raise", "quit", "open", "get_rest_endpoint", "update_charts"};
   for (const auto &opt : kRemoteOptions) {
     if (parser.Found(opt)) has_remote_options = true;
   }
@@ -703,6 +706,8 @@ bool MyApp::OnCmdLineParsed(wxCmdLineParser &parser) {
     m_parsed_cmdline = ParsedCmdline(CmdlineAction::Quit);
   else if (parser.Found("get_rest_endpoint"))
     m_parsed_cmdline = ParsedCmdline(CmdlineAction::GetRestEndpoint);
+  else if (parser.Found("update_charts"))
+    m_parsed_cmdline = ParsedCmdline(CmdlineAction::UpdateCharts);
   else if (parser.Found("open", &optarg))
     m_parsed_cmdline = ParsedCmdline(CmdlineAction::Open, optarg.ToStdString());
   else if (parser.GetParamCount() == 1)
