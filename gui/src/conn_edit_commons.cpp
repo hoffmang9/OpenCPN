@@ -168,8 +168,9 @@ messages, by default with a EC talker prefix
 For NMEA2000 connections this includes the PGNs 29283, 29284
 and 29285
 
-In many (most?) cases output data needs to be filtered when
-OpenCPN is creating these messages. )");
+In many (most?) cases NMEA 0183 output data should be filtered
+when OpenCPN is creating these messages. )");
+
 class ApRepeaterDataCheckboxImpl : public conn_edit::ApRepeaterDataCheckbox {
 
   friend ApRepeaterDataCheckbox* ApRepeaterDataCheckbox::Create(
@@ -177,6 +178,11 @@ class ApRepeaterDataCheckboxImpl : public conn_edit::ApRepeaterDataCheckbox {
 
 public:
   void Reload() override { SetValue(m_params.send_ap_repeater_data); };
+
+  void SetValue(bool value) override {
+    m_params.send_ap_repeater_data = value;
+    wxCheckBox::SetValue(value);
+  }
 
 protected:
   ApRepeaterDataCheckboxImpl(wxWindow* parent, ConnectionParams& params,
@@ -304,7 +310,8 @@ private:
 
 class InputOutputPanelImpl : public conn_edit::InputOutputPanel {
   friend InputOutputPanel* InputOutputPanel::Create(wxWindow*,
-                                                    ConnectionParams&);
+                                                    ConnectionParams&,
+                                                    std::function<void()>);
 
   class InputCheckBox : public wxCheckBox, public Reloadable {
   public:
@@ -345,6 +352,18 @@ class InputOutputPanelImpl : public conn_edit::InputOutputPanel {
 
     void Reload() override {
       SetValue(m_params.direction != PortDirection::kInput);
+    }
+
+    void SetValue(bool value) override {
+      if (value) {
+        if (m_params.direction == PortDirection::kInput)
+          m_params.direction = PortDirection::kInOut;
+        else
+          m_params.direction = PortDirection::kOutput;
+      } else {
+        m_params.direction = PortDirection::kInput;
+      }
+      wxCheckBox::SetValue(value);
     }
 
   private:
@@ -393,9 +412,11 @@ public:
   }
 
 protected:
-  InputOutputPanelImpl(wxWindow* parent, ConnectionParams& params)
+  InputOutputPanelImpl(wxWindow* parent, ConnectionParams& params,
+                       std::function<void()> on_ap_data_enabled)
       : InputOutputPanel(parent),
         m_params(params),
+        m_on_ap_data_enabled(std::move(on_ap_data_enabled)),
         m_input_box(nullptr),
         m_output_box(nullptr),
         m_ap_rptr_data_box(nullptr) {
@@ -405,15 +426,12 @@ protected:
     m_output_box = new OutputCheckBox(this, m_params, [&] { OnChange(); });
     vbox->Add(m_input_box, flags);
     vbox->Add(m_output_box, flags);
-    m_ap_rptr_data_box =
-        conn_edit::ApRepeaterDataCheckbox::Create(this, m_params, [&] {
-          if (m_ap_rptr_data_box && m_ap_rptr_data_box->GetValue())
-            m_output_box->SetValue(true);
-        });
+    m_ap_rptr_data_box = conn_edit::ApRepeaterDataCheckbox::Create(
+        this, m_params, [&] { OnApRptrDataChange(); });
     auto hbox = new wxBoxSizer(wxHORIZONTAL);
-    hbox->Add(m_ap_rptr_data_box, flags);
+    hbox->Add(m_ap_rptr_data_box, wxSizerFlags());
     hbox->Add(new InfoButton(this, g_btouch, kApDataHelpTitle, kApDataHelp),
-              flags);
+              flags.Border(wxDOWN));
     vbox->Add(hbox, flags);
     SetSizer(vbox);
     wxWindow::Layout();
@@ -421,11 +439,20 @@ protected:
 
 private:
   ConnectionParams& m_params;
+  std::function<void()> m_on_ap_data_enabled;
   InputCheckBox* m_input_box;
   OutputCheckBox* m_output_box;
   wxCheckBox* m_ap_rptr_data_box;
 
+  void OnApRptrDataChange() {
+    if (m_ap_rptr_data_box && m_ap_rptr_data_box->GetValue()) {
+      m_output_box->SetValue(true);
+      m_on_ap_data_enabled();
+    }
+  }
+
   void OnChange() {
+    bool was_input = m_params.direction == PortDirection::kInput;
     if (m_input_box->GetValue() && m_output_box->GetValue())
       m_params.direction = PortDirection::kInOut;
     else if (m_input_box->GetValue())
@@ -433,7 +460,12 @@ private:
     else if (m_output_box->GetValue())
       m_params.direction = PortDirection::kOutput;
     else
-      wxLogWarning("Inconsistent GUI direction state");
+      m_params.direction =
+          was_input ? PortDirection::kOutput : PortDirection::kInput;
+    if (m_params.direction == PortDirection::kInput && m_ap_rptr_data_box)
+      m_ap_rptr_data_box->SetValue(false);
+    m_input_box->Reload();
+    m_output_box->Reload();
   }
 };  //  InputOutputPanelImpl
 
@@ -493,7 +525,25 @@ class FilterConfigPanelImpl : public conn_edit::FilterConfigPanel {
       m_parent->GetGrandParent()->Layout();
     }
 
+    void OfferDefaultFilter(const std::string& filter) {
+      if (!m_list.empty()) return;
+      wxMessageDialog dlg(m_parent, kOfferDefaultFilter, kDefaultFilterTitle,
+                          wxYES_NO);
+      if (dlg.ShowModal() != wxID_YES) return;
+      m_type = ListType::WHITELIST;
+      m_sentences_text->SetLabel(filter);
+    }
+
   private:
+    const std::string kOfferDefaultFilter =
+        _(R"(Should I install a default output filter which
+limits the outgoing messages on this connection to
+those  generated by OpenCPN?
+
+If installed, the filter can be reviewed and modified
+in the Advanced info
+)");
+    const std::string kDefaultFilterTitle = _("Install default filter");
     wxWindow* m_parent;
     ListType& m_type;
     wxArrayString& m_list;
@@ -523,12 +573,16 @@ class FilterConfigPanelImpl : public conn_edit::FilterConfigPanel {
       m_sentences_text->SetLabel(text);
       m_parent->Layout();
     }
-  };  // Statbox
+  };  // FilterBox
 
 public:
   void Reload() override {
     m_output_filter->Reload();
     m_input_filter->Reload();
+  }
+
+  void OfferDefaultOutputFilter(const std::string& filter) const override {
+    m_output_filter->OfferDefaultFilter(filter);
   }
 
 protected:
@@ -564,12 +618,7 @@ protected:
   PortComboImpl(wxWindow* parent, wxString& port)
       : PortCombo(parent), m_port(port) {
     PortComboImpl::LoadSerialPorts();
-    Bind(wxEVT_COMBOBOX, [&](wxCommandEvent& e) {
-      std::string value = GetValue().ToStdString();
-      size_t pos = value.find(' ');  // Strip away informational info
-      m_port = pos == std::string::npos ? value : value.substr(0, pos);
-      e.Skip();
-    });
+    Bind(wxEVT_COMBOBOX, [&](wxCommandEvent& e) { OnPortSelected(e); });
     m_device_list_listener.Init(SystemEvents::GetInstance().evt_dev_change,
                                 [&](ObservedEvt&) { LoadSerialPorts(); });
   }
@@ -577,6 +626,16 @@ protected:
 private:
   wxString& m_port;
   obs::Listener m_device_list_listener;
+
+  void OnPortSelected(wxCommandEvent& e) {
+    std::string value = GetValue().ToStdString();
+    auto it = value.begin();  // strip trailing port info
+    for (; it != value.end(); it++) {
+      if (std::isspace(*it)) break;
+    }
+    m_port = it == value.end() ? value : value.substr(0, it - value.begin());
+    e.Skip();
+  }
 
   virtual void LoadSerialPorts() {
     /** Sort all links to same device as equals. */
@@ -958,13 +1017,11 @@ class NetConfigPanelImpl : public conn_edit::NetConfigPanel {
       if (view == kTcpDevice || view == kTcpClient) {
         m_address_label->Show();
         m_address_textctrl->SetClientMode();
-        if (m_port_textctrl->IsPristine())
-          m_port_textctrl->SetHelp(conn_edit::kPortHelp);
+        if (m_port_textctrl->IsPristine()) m_port_textctrl->SetHelp(kPortHelp);
         m_in_out_panel->EnableInput(true);
         m_in_out_panel->EnableOutput(true);
       } else if (view == kUdpReceive || view == kUdpInput ||
                  view == kUdpInputOutput) {
-        using conn_edit::kPortHelp;
         m_address_label->Show(view == kUdpInputOutput);
         if (view != kUdpInputOutput) m_address_textctrl->SetServerMode();
         m_address_textctrl->Show(view == kUdpInputOutput);
@@ -1116,6 +1173,10 @@ class NetConfigPanelImpl : public conn_edit::NetConfigPanel {
       }
     }
 
+    void OfferDefaultOutputFilter(const std::string& filter) {
+      m_filter_panel->OfferDefaultOutputFilter(filter);
+    }
+
   private:
     conn_edit::FilterConfigPanel* m_filter_panel;
     AuthTokenPanel* m_auth_token_panel;
@@ -1140,8 +1201,8 @@ protected:
         m_advanced_panel(nullptr) {
     auto flags = wxSizerFlags().Border();
     auto vbox = new wxBoxSizer(wxVERTICAL);
-    auto input_output_panel =
-        conn_edit::InputOutputPanel::Create(this, m_params);
+    auto input_output_panel = conn_edit::InputOutputPanel::Create(
+        this, m_params, [&] { OnSendApData(); });
 
     m_advanced_panel = new AdvancedPanel(this, m_params);
     m_expand_advanced_panel = new ExpandablePanel(this, m_advanced_panel, [&] {
@@ -1178,6 +1239,11 @@ private:
     m_expand_advanced_panel->EnableChild(p == DataProtocol::PROTO_NMEA0183 ||
                                          p == DataProtocol::PROTO_SIGNALK);
   }
+
+  void OnSendApData() {
+    if (m_params.data_protocol != DataProtocol::PROTO_NMEA0183) return;
+    m_advanced_panel->OfferDefaultOutputFilter(kDefaultOutputFilter);
+  }
 };
 
 }  // anonymous namespace
@@ -1199,9 +1265,11 @@ PortTextCtrl* PortTextCtrl::Create(wxWindow* parent, ConnectionParams& params) {
   return new PortTextCtrlImpl(parent, params);
 }
 
-InputOutputPanel* InputOutputPanel::Create(wxWindow* parent,
-                                           ConnectionParams& params) {
-  return new InputOutputPanelImpl(parent, params);
+InputOutputPanel* InputOutputPanel::Create(
+    wxWindow* parent, ConnectionParams& params,
+    std::function<void()> on_ap_data_enabled) {
+  return new InputOutputPanelImpl(parent, params,
+                                  std::move(on_ap_data_enabled));
 }
 
 FilterConfigPanel* FilterConfigPanel::Create(wxWindow* parent,
