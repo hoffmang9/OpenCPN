@@ -83,6 +83,8 @@ static const std::string kMulticastClient = _("UDP Multicast Send");
 static const std::string kDefaultGpsdPort = "2947";
 static const std::string kDefaultSignalkPort = "3000";
 
+static const std::string kNothingHere = _("No sentences selected");
+
 const std::vector<std::string> kBasicNetViews = {
     kTcpDevice, kUdpReceive, kUdpSend, kGpsdDevice, kSignalkDevice};
 
@@ -170,6 +172,36 @@ and 29285
 
 In many (most?) cases NMEA 0183 output data should be filtered
 when OpenCPN is creating these messages. )");
+
+/**
+ * Window with a horizontally scrollable wxStaticText label.
+ */
+class ScrolledLine : public wxScrolledWindow {
+public:
+  ScrolledLine(wxWindow* parent, const char* text)
+      : wxScrolledWindow(parent, wxID_ANY, wxDefaultPosition, wxDefaultSize,
+                         wxHSCROLL) {
+
+    SetScrollRate(10, 10);
+    auto vbox = new wxBoxSizer(wxVERTICAL);
+    m_text = new wxStaticText(this, wxID_ANY, text);
+    vbox->Add(m_text, wxSizerFlags().Border().Expand());
+    SetSizer(vbox);
+    wxWindow::FitInside();
+  }
+
+  void SetLabel(const wxString& s) override {
+    m_text->SetLabel(s);
+    SetVirtualSize(GetTextExtent(s) + wxSize(GetCharWidth(), GetCharHeight()));
+  }
+
+  [[nodiscard]] wxString GetLabel() const override {
+    return m_text->GetLabel();
+  }
+
+private:
+  wxStaticText* m_text;
+};
 
 class ApRepeaterDataCheckboxImpl : public conn_edit::ApRepeaterDataCheckbox {
 
@@ -429,7 +461,7 @@ protected:
     m_ap_rptr_data_box = conn_edit::ApRepeaterDataCheckbox::Create(
         this, m_params, [&] { OnApRptrDataChange(); });
     auto hbox = new wxBoxSizer(wxHORIZONTAL);
-    hbox->Add(m_ap_rptr_data_box, wxSizerFlags());
+    hbox->Add(m_ap_rptr_data_box, wxSizerFlags().Border());
     hbox->Add(new InfoButton(this, g_btouch, kApDataHelpTitle, kApDataHelp),
               flags.Border(wxDOWN));
     vbox->Add(hbox, flags);
@@ -484,29 +516,31 @@ class FilterConfigPanelImpl : public conn_edit::FilterConfigPanel {
           m_type(type),
           m_list(list) {
       auto radio_btn_box = new wxBoxSizer(wxHORIZONTAL);
+      m_no_filter_btn =
+          new wxRadioButton(parent, wxID_ANY, _("No filter"), wxDefaultPosition,
+                            wxDefaultSize, wxRB_GROUP);
       m_accept_btn =
-          new wxRadioButton(parent, wxID_ANY, _("Accept only sentences"),
-                            wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
+          new wxRadioButton(parent, wxID_ANY, _("Accept only sentences"));
       m_ignore_btn = new wxRadioButton(parent, wxID_ANY, _("Ignore sentences"));
+      radio_btn_box->Add(m_no_filter_btn, wxSizerFlags().Border());
       radio_btn_box->Add(m_accept_btn, wxSizerFlags().Border());
       radio_btn_box->Add(m_ignore_btn, wxSizerFlags().Border());
 
       auto setup_box = new wxBoxSizer(wxHORIZONTAL);
       auto flags1 = wxSizerFlags(1);
       auto flags0 = wxSizerFlags(0);
-      m_sentences_text =
-          new wxStaticText(parent, wxID_ANY, "", wxDefaultPosition,
-                           wxDefaultSize, wxST_ELLIPSIZE_END);
-      m_edit_btn = new wxButton(parent, wxID_ANY, "...");
+      m_sentences_text = new ScrolledLine(parent, "");
+      m_edit_btn = new wxButton(parent, wxID_EDIT, "...");
       m_edit_btn->Bind(wxEVT_BUTTON, [&](wxCommandEvent& e) { OnEdit(e); });
       m_edit_btn->SetMaxSize(wxSize(parent->GetCharWidth() * 4, -1));
-      setup_box->Add(m_sentences_text, flags1.Expand());
-      setup_box->Add(m_edit_btn, flags0.Border(wxDOWN | wxRIGHT | wxLEFT));
+      setup_box->Add(m_sentences_text, flags1.Expand().Border());
+      setup_box->Add(m_edit_btn, flags0.Border());
 
       auto vbox = new wxBoxSizer(wxVERTICAL);
       vbox->Add(radio_btn_box, wxSizerFlags());
-      vbox->Add(setup_box, flags1.DoubleBorder(wxLEFT | wxRIGHT | wxDOWN));
-      Add(vbox);
+      vbox->Add(setup_box,
+                flags1.DoubleBorder(wxLEFT | wxRIGHT | wxDOWN).Expand());
+      Add(vbox, wxSizerFlags().Expand());
       wxSizer::Layout();
 
       Filterbox::Reload();
@@ -514,14 +548,22 @@ class FilterConfigPanelImpl : public conn_edit::FilterConfigPanel {
                          [&](wxCommandEvent& e) { OnDirectionChange(e); });
       m_accept_btn->Bind(wxEVT_RADIOBUTTON,
                          [&](wxCommandEvent& e) { OnDirectionChange(e); });
+      m_no_filter_btn->Bind(wxEVT_RADIOBUTTON,
+                            [&](wxCommandEvent& e) { OnDirectionChange(e); });
     }
 
     void Reload() {
-      m_accept_btn->SetValue(m_type == ListType::WHITELIST);
-      m_ignore_btn->SetValue(m_type == ListType::BLACKLIST);
       auto text = StringArrayToString(m_list);
-      text = text.empty() ? _("No sentences selected") : text;
-      m_sentences_text->SetLabel(text);
+      if (text.empty() || text == kNothingHere) {
+        m_no_filter_btn->SetValue(true);
+        m_edit_btn->Disable();
+      } else {
+        m_accept_btn->SetValue(m_type == ListType::WHITELIST);
+        m_ignore_btn->SetValue(m_type == ListType::BLACKLIST);
+        m_edit_btn->Enable();
+      }
+      text = text.empty() ? kNothingHere : text;
+      m_sentences_text->SetLabel(text.ToStdString());
       m_parent->GetGrandParent()->Layout();
     }
 
@@ -549,28 +591,46 @@ in the Advanced info
     wxArrayString& m_list;
     wxRadioButton* m_accept_btn;
     wxRadioButton* m_ignore_btn;
-    wxStaticText* m_sentences_text;
+    wxRadioButton* m_no_filter_btn;
+    ScrolledLine* m_sentences_text;
     wxButton* m_edit_btn;
 
     void OnDirectionChange(wxCommandEvent& e) {
-      if (m_accept_btn->GetValue()) m_type = ListType::WHITELIST;
-      if (m_ignore_btn->GetValue()) m_type = ListType::BLACKLIST;
+
+      if (m_no_filter_btn->GetValue()) {
+        m_list.clear();
+        m_sentences_text->SetLabel("");
+        m_edit_btn->Disable();
+      } else {
+        if (m_accept_btn->GetValue()) m_type = ListType::WHITELIST;
+        if (m_ignore_btn->GetValue()) m_type = ListType::BLACKLIST;
+        m_edit_btn->Enable();
+        OnEdit();
+      }
       e.Skip();
     }
 
-    void OnEdit(wxCommandEvent&) {
-      static const std::string kNothingHere = _("No sentences selected");
+    void OnEdit(wxCommandEvent&) { OnEdit(); }
+
+    void OnEdit() {
       if (m_sentences_text->GetLabel() == kNothingHere)
         m_sentences_text->SetLabel("");
       const wxArrayString list =
           wxStringTokenize(m_sentences_text->GetLabel(), ",");
       FilterSentenceDlg dlg(m_parent, FILTER_INPUT, m_type, list);
-      if (dlg.ShowModal() != wxID_OK) return;
-
-      std::string text = dlg.GetSentences().ToStdString();
-      m_list = wxStringTokenize(text, ",");
-      if (text.empty()) text = kNothingHere;
+      std::string text;
+      if (dlg.ShowModal() == wxID_OK) {
+        text = dlg.GetSentences().ToStdString();
+        m_list = wxStringTokenize(text, ",");
+        if (text.empty()) text = kNothingHere;
+      } else {
+        m_list = list;
+        text = m_sentences_text->GetLabel();
+        if (text.empty()) text = kNothingHere;
+      }
+      m_edit_btn->Enable(!m_list.empty());
       m_sentences_text->SetLabel(text);
+      if (text == kNothingHere) m_no_filter_btn->SetValue(true);
       m_parent->Layout();
     }
   };  // FilterBox
@@ -593,11 +653,11 @@ protected:
     m_input_filter =
         new Filterbox(this, m_params.input_sentence_list_type,
                       m_params.input_sentence_list, _("Input filtering"));
-    vbox->Add(m_input_filter, flags);
+    vbox->Add(m_input_filter, flags.Expand());
     m_output_filter =
         new Filterbox(this, m_params.output_sentence_list_type,
                       m_params.output_sentence_list, _("Output filtering"));
-    vbox->Add(m_output_filter, flags);
+    vbox->Add(m_output_filter, flags.Expand());
     SetSizer(vbox);
     wxWindowBase::Layout();
   }
@@ -630,7 +690,7 @@ private:
   void OnPortSelected(wxCommandEvent& e) {
     std::string value = GetValue().ToStdString();
     auto it = value.begin();  // strip trailing port info
-    for (; it != value.end(); it++) {
+    for (; it != value.end(); ++it) {
       if (std::isspace(*it)) break;
     }
     m_port = it == value.end() ? value : value.substr(0, it - value.begin());
@@ -1151,7 +1211,7 @@ class NetConfigPanelImpl : public conn_edit::NetConfigPanel {
       m_filter_panel = conn_edit::FilterConfigPanel::Create(this, params);
       m_auth_token_panel = new AuthTokenPanel(this, params);
       auto vbox = new wxBoxSizer(wxVERTICAL);
-      vbox->Add(m_filter_panel);
+      vbox->Add(m_filter_panel, wxSizerFlags().Expand());
       vbox->Add(m_auth_token_panel);
       SetSizer(vbox);
       SetProtocol(params.data_protocol);
@@ -1218,7 +1278,7 @@ protected:
 
     auto hbox = new wxBoxSizer(wxHORIZONTAL);
     hbox->Add(new wxStaticText(this, wxID_ANY, _("Advanced")));
-    hbox->Add(m_expand_advanced_panel);
+    hbox->Add(m_expand_advanced_panel, wxSizerFlags());
     vbox->Add(hbox, flags.Expand());
     vbox->Add(m_advanced_panel, flags.Expand());
 
