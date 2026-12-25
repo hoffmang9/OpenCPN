@@ -422,20 +422,8 @@ wxXmlDocument GetChartDatabaseEntryXML(int dbIndex, bool b_getGeom) {
 
 bool UpdateChartDBInplace(wxArrayString dir_array, bool b_force_update,
                           bool b_ProgressDialog) {
-  //    Make an array of CDI
-  ArrayOfCDI ChartDirArray;
-  for (unsigned int i = 0; i < dir_array.GetCount(); i++) {
-    wxString dirname = dir_array[i];
-    ChartDirInfo cdi;
-    cdi.fullpath = dirname;
-    cdi.magic_number = "";
-    ChartDirArray.Add(cdi);
-  }
-  bool b_ret = gFrame->UpdateChartDatabaseInplace(
-      ChartDirArray, b_force_update, b_ProgressDialog, ChartListFileName);
-  gFrame->RefreshGroupIndices();
-  gFrame->ChartsRefresh();
-  return b_ret;
+  return gFrame->UpdateChartDirsInplace(dir_array, b_force_update,
+                                        b_ProgressDialog);
 }
 
 wxArrayString GetChartDBDirArrayString() {

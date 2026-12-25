@@ -124,3 +124,27 @@ LocalApiResult DbusLocalClient::GetRestEndpoint() {
   else
     return LocalApiResult(false, "Error invoking DBus server command.");
 }
+
+LocalApiResult DbusLocalClient::SendUpdateCharts() {
+  auto proxy = GetProxy();
+  if (!proxy) return LocalApiResult(false, "Cannot create proxy");
+
+  GError* error = 0;
+  GVariant* result = g_dbus_proxy_call_sync(
+      proxy, "UpdateCharts", 0 /* parameters */, G_DBUS_CALL_FLAGS_NONE,
+      -1 /* timeout msec */, 0 /* cancellable */, &error);
+  bool ok(error == 0 && g_variant_is_container(result) &&
+          g_variant_n_children(result) == 1);
+  gboolean started = false;
+  if (ok) {
+    GVariant* result_value = g_variant_get_child_value(result, 0);
+    started = g_variant_get_boolean(result_value);
+    g_variant_unref(result_value);
+  }
+  if (error) g_clear_error(&error);
+  if (result) g_variant_unref(result);
+  g_object_unref(proxy);
+  if (!ok) return LocalApiResult(false, "Error invoking DBus server command.");
+  if (started) return LocalApiResult(true, "");
+  return LocalApiResult(false, "Chart update not started (server busy)");
+}
