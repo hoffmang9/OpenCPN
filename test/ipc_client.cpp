@@ -136,6 +136,12 @@ public:
       std::cout << reply_buff << "\n" << std::flush;
       exit(reply ? 0 : 2);
     }
+    else if (args[0] == "update_charts") {
+      const void* reply = factory.connection->Request("update_charts", 0);
+      reply_buff = reply ? static_cast<const char*>(reply) : "";
+      std::cout << reply_buff << "\n" << std::flush;
+      exit(reply ? 0 : 2);
+    }
      else {
       std::cerr << "que?\n";
       exit(1);

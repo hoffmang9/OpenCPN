@@ -70,6 +70,11 @@ static const gchar introspection_xml[] = R"""(
      <method name='Quit'>
       <annotation name='org.gtk.GDBus.Annotation' value='OnMethod'/>
     </method>
+    <method name='UpdateCharts'>
+      <annotation name='org.gtk.GDBus.Annotation' value='OnMethod'/>
+      <!-- Rescan chart directories, update the chart database in place. -->
+      <arg type='b' name='started' direction='out'/>
+    </method>
    </interface>
 </node>
 )""";

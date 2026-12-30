@@ -1140,6 +1140,18 @@ public:
     EXPECT_EQ(pclose(stream), 0);
   }
 };
+
+class IpcUpdateCharts : public IpcClientTest {
+public:
+  IpcUpdateCharts() {
+    IpcClient client(IpcClientTest::GetSocketPath());
+    auto result = client.SendUpdateCharts();
+
+    EXPECT_TRUE(result.first) << result.second;
+    EXPECT_EQ(result.second.size(), 0);
+    EXPECT_EQ(pclose(stream), 0);
+  }
+};
 #endif  // __unix__
 
 TEST(MsgFixture, ObservableMsg) { MsgCliApp app; };
@@ -1361,6 +1373,8 @@ TEST(IpcClient, IpcGetEndpoint) { IpcGetEndpoint run_test; }
 TEST(IpcClient, Raise) { CliRaise run_test; }
 
 TEST(IpcClient, Open) { IpcOpen run_test; }
+
+TEST(IpcClient, UpdateCharts) { IpcUpdateCharts run_test; }
 
 TEST(Plugin, Basic) { PluginMsgApp app; }
 

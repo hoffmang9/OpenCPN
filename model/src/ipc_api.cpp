@@ -72,6 +72,19 @@ LocalApiResult IpcClient::GetRestEndpoint() {
   return LocalApiResult(false, "Server error running get_rest_endpoint");
 }
 
+LocalApiResult IpcClient::SendUpdateCharts() {
+  // Request rather than Execute: the server replies whether an update was
+  // started, Execute does not carry the server result back.
+  const void* reply = connection->Request("update_charts");
+  if (!reply) {
+    return LocalApiResult(false, "Server error running update_charts command");
+  }
+  if (ocpn::startswith(static_cast<const char*>(reply), "ok")) {
+    return LocalApiResult(true, "");
+  }
+  return LocalApiResult(false, "Chart update not started (server busy)");
+}
+
 LocalServerApi& IpcConnection::GetInstance() {
   if (!s_instance) s_instance = new IpcServer(GetSocketPath());
   return *s_instance;
@@ -114,6 +127,10 @@ const void* IpcConnection::OnRequest(const wxString& topic,
     }
     bool ok = server.open_file_cb(words[1]);
     const char* reply = ok ? "ok" : "fail";
+    if (size) *size = strlen(reply);
+    return reply;
+  } else if (ocpn::startswith(line, "update_charts")) {
+    const char* reply = server.update_charts_cb() ? "ok" : "busy";
     if (size) *size = strlen(reply);
     return reply;
   } else {

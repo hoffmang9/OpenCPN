@@ -53,6 +53,7 @@ public:
   LocalApiResult SendOpen(const char* path);
   LocalApiResult SendQuit();
   LocalApiResult GetRestEndpoint();
+  LocalApiResult SendUpdateCharts();
   wxConnectionBase* OnMakeConnection() { return new IpcClientConnection; }
 
 private:
@@ -161,6 +162,10 @@ public:
 
   LocalApiResult GetRestEndpoint() {
     return LocalApiResult(false, "get_rest_endpoint command not implemented");
+  }
+
+  LocalApiResult SendUpdateCharts() {
+    return LocalApiResult(false, "update_charts command not implemented");
   }
 
   wxConnectionBase* OnMakeConnection() {

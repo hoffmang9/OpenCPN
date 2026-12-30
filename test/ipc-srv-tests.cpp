@@ -66,6 +66,8 @@ public:
     TestQuit(server);
     TestGetRestApiEndpoint(server);
     TestOpenFile(server);
+    TestUpdateCharts(server, true);
+    TestUpdateCharts(server, false);
     return 0;
   }
 
@@ -180,6 +182,32 @@ private:
     // from Execute, but somehow trash is added to the end. Needs more
     // investigation
     EXPECT_TRUE(ocpn::startswith(reply, "fail")) << "TestOpen";
+    EXPECT_EQ(pclose(stream), 0);
+  }
+
+  /** update_charts replies "ok" if the server callback started an update. */
+  void TestUpdateCharts(IpcServer& server, bool started) {
+    int calls = 0;
+    server.update_charts_cb = [&calls, started]() {
+      calls++;
+      return started;
+    };
+    auto cmd = std::string(CMAKE_BINARY_DIR) + "/test/ipc-client update_charts";
+    FILE* stream = popen(cmd.c_str(), "r");
+
+    char buff[2048];
+    char* line = 0;
+    std::thread t([&] {
+      line = fgets(buff, sizeof(buff), stream);
+      ExitMainLoop();
+    });
+    wxAppConsole::OnRun();
+    t.join();
+
+    std::string reply = line ? ocpn::trim(line) : "";
+    EXPECT_TRUE(ocpn::startswith(reply, started ? "ok" : "busy"))
+        << "TestUpdateCharts, reply: " << reply;
+    EXPECT_EQ(calls, 1) << "TestUpdateCharts";
     EXPECT_EQ(pclose(stream), 0);
   }
 };

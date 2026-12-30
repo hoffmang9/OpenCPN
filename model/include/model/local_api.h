@@ -28,6 +28,8 @@
  *   - Quit: Exit server application.
  *   - GetRestEndpoint: Returns an address/port tuple string like
  *     128.0.0.1/1503 giving the adress/port used by the REST server.
+ *   - UpdateCharts: Rescan the configured chart directories and update the
+ *     chart database in place, as after adding or replacing chart files.
  *
  * Besides GetRestAddress all commands returns a std::pair with a boolean and
  * a string. The boolean indicates successful completion, the string is either
@@ -43,7 +45,15 @@
 
 using LocalApiResult = std::pair<bool, std::string>;
 
-enum class CmdlineAction { Raise, Quit, Open, GetRestEndpoint, Fail, Skip };
+enum class CmdlineAction {
+  Raise,
+  Quit,
+  Open,
+  GetRestEndpoint,
+  UpdateCharts,
+  Fail,
+  Skip
+};
 
 class LocalApiException : public std::exception {
 public:
@@ -77,6 +87,13 @@ public:
   /** Callback invoked on open command with a file path argument. */
   std::function<bool(const std::string&)> open_file_cb;
 
+  /**
+   * Callback invoked on the update_charts command. Should start an in-place
+   * update of the chart database and return true, or return false if no
+   * update can be started now, for example while one is already running.
+   */
+  std::function<bool()> update_charts_cb;
+
   /** Set callback returning the rest server root endpoint. */
   virtual void SetGetRestApiEndpointCb(std::function<std::string()> cb) {
     get_rest_api_endpoint_cb = cb;
@@ -86,7 +103,8 @@ public:
 
 protected:
   LocalServerApi()
-      : get_rest_api_endpoint_cb([]() { return "0.0.0.0/1024"; }) {}
+      : update_charts_cb([]() { return false; }),
+        get_rest_api_endpoint_cb([]() { return "0.0.0.0/1024"; }) {}
 
   /**
    * Destroy the Local Server Api object.
@@ -110,6 +128,7 @@ public:
   virtual LocalApiResult SendOpen(const char* path) = 0;
   virtual LocalApiResult SendQuit() = 0;
   virtual LocalApiResult GetRestEndpoint() = 0;
+  virtual LocalApiResult SendUpdateCharts() = 0;
 
 protected:
   CmdlineAction ParseArgs(const wxCmdLineParser& parser, std::string& arg);

@@ -487,6 +487,14 @@ public:
   bool UpdateChartDatabaseInplace(ArrayOfCDI& DirArray, bool b_force,
                                   bool b_prog,
                                   const wxString& ChartListFileName);
+
+  /**
+   * Update the chart database in place for the given chart directories and
+   * refresh chart groups and canvases. The database update itself runs
+   * asynchronously and ends in FinalizeChartDBUpdate().
+   */
+  bool UpdateChartDirsInplace(const wxArrayString& dirs, bool b_force,
+                              bool b_prog);
   void FinalizeChartDBUpdate();
 
   bool m_bdefer_resize;
@@ -518,6 +526,13 @@ private:
   bool ProcessQuitFlag();
   void ProcessDeferredTrackOn();
   void SendFixToPlugins();
+  /**
+   * Handle the local API update_charts command: schedule an in-place update
+   * of all configured chart directories.
+   * @return true if an update was scheduled, false if busy or not ready.
+   */
+  bool StartRemoteChartUpdate();
+  bool m_remote_chart_update_pending = false;
   void ProcessAnchorWatch();
   void ProcessLogAndBells();
   void CalculateCOGAverage();

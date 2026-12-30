@@ -100,6 +100,12 @@ static void HandleMethodCall(GDBusConnection*, const gchar* /* sender */,
     g_dbus_method_invocation_return_value(invocation,
                                           g_variant_new_tuple(params, 1));
 
+  } else if (ctx && g_strcmp0(method_name, "UpdateCharts") == 0) {
+    bool started = ctx->handler->update_charts_cb();
+    GVariant* params[1];
+    params[0] = g_variant_new_boolean(started);
+    g_dbus_method_invocation_return_value(invocation,
+                                          g_variant_new_tuple(params, 1));
   } else if (ctx && g_strcmp0(method_name, "GetRestEndpoint") == 0) {
     GVariant* params[1];
     params[0] =

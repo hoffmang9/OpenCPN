@@ -56,6 +56,12 @@ class TestService(dbus.service.Object):
         return (True,)
 
     @dbus.service.method("opencpn.desktop",
+                         in_signature='', out_signature='b')
+    def UpdateCharts(self):
+        self.maybe_exit_later()
+        return True
+
+    @dbus.service.method("opencpn.desktop",
                          in_signature='', out_signature='s')
     def GetRestEndpoint(self):
         self.maybe_exit_later()
